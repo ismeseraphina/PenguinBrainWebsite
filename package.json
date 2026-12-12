@@ -8,11 +8,13 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "tsx test/sync.test.ts && tsx test/ai.test.ts && TZ=Asia/Hong_Kong tsx test/events.test.ts && TZ=Asia/Hong_Kong tsx test/clock.test.ts"
+    "test": "tsx test/sync.test.ts && TZ=Asia/Hong_Kong tsx test/ai.test.ts && tsx test/md.test.ts && TZ=Asia/Hong_Kong tsx test/events.test.ts && TZ=Asia/Hong_Kong tsx test/clock.test.ts"
   },
   "dependencies": {
     "dompurify": "^3.4.16",
+    "katex": "^0.18.10",
     "marked": "^18.0.14",
+    "marked-katex-extension": "^5.1.13",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
@@ -22,6 +24,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "jsdom": "^29.1.1",
     "oxlint": "^1.81.0",
     "tsx": "^4.23.15",
     "typescript": "~6.0.2",

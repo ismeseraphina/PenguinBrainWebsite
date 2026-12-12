@@ -5,6 +5,7 @@
 
 import type { AppData, AppState, Bookmark, CalEvent, EventCategory, DiaryEntry, Mood, Note, NoteFolder, SubTask, SyncFile, Task, Tombstone } from './types';
 import { getState, setState } from './store';
+import { uploadPending } from './attachments';
 import { uuid } from './util';
 
 export const SYNC_FILE_PATH = 'penguinbrain-sync.json';
@@ -402,6 +403,7 @@ async function syncOnce(): Promise<SyncResult> {
     return next;
   }, false);
 
+  void uploadPending();
   return { pulled, pushed: needsUpload ? pushed : 0, uploaded: needsUpload };
 }
 

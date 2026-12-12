@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
+import { Markdown, AttachBar } from '../Markdown';
 import { actions, useStore } from '../store';
 import type { DiaryEntry, Mood } from '../types';
 import { MOODS } from '../types';
 import { Confirm, Empty, Fab, Icon, IconButton, SearchField, Segmented, TopBar, navigate, toast } from '../ui';
-import { formatDate, formatTime, fromLocalInput, now, plainPreview, renderMarkdown, toLocalInput, uuid } from '../util';
+import { formatDate, formatTime, fromLocalInput, now, plainPreview, toLocalInput, uuid } from '../util';
 
 export const moodInfo = (m: Mood) => MOODS.find((x) => x.mood === m) ?? MOODS[2];
 
@@ -112,10 +113,11 @@ export function DiaryDetailPage({ id }: { id?: string }) {
         </div>
         <input className="input title-input bare" value={entry.title} placeholder="Title" aria-label="Entry title" onChange={(e) => update({ title: e.target.value })} />
         {reading ? (
-          <div className="markdown" onDoubleClick={() => setReading(false)} dangerouslySetInnerHTML={{ __html: renderMarkdown(entry.content) || '<p class="muted">Empty entry</p>' }} />
+          <Markdown text={entry.content} empty="Empty entry" onDoubleClick={() => setReading(false)} />
         ) : (
           <textarea className="input bare note-body" value={entry.content} placeholder="How was your day?" aria-label="Entry content" onChange={(e) => update({ content: e.target.value })} />
         )}
+        <AttachBar content={entry.content} onChange={(content) => update({ content })} toast={toast} />
       </div>
       <Confirm
         open={confirm}

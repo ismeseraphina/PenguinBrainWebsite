@@ -7,6 +7,7 @@ var SCHEMA = [
   `CREATE TABLE IF NOT EXISTS tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL UNIQUE, user_id INTEGER NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS data (user_id INTEGER PRIMARY KEY, content TEXT NOT NULL, sha TEXT NOT NULL, size INTEGER NOT NULL, counts TEXT NOT NULL DEFAULT '{}', updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS blobs (user_id INTEGER NOT NULL, id TEXT NOT NULL, idx INTEGER NOT NULL, total INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', mime TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, PRIMARY KEY (user_id, id, idx))`,
   `CREATE TABLE IF NOT EXISTS attempts (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)`
 ];
 var schemaReady = false;
@@ -197,6 +198,45 @@ async function handleApi(req, env, url) {
     await db.prepare("DELETE FROM tokens WHERE id = ? AND user_id = ?").bind(Number(m[1]), me.id).run();
     return json({ ok: true });
   }
+  if (path.startsWith("/api/blobs")) {
+    const BLOB_MAX = 8 * 1024 * 1024;
+    const USER_MAX = 60 * 1024 * 1024;
+    const bm = /^\/api\/blobs\/([A-Za-z0-9-]{8,64})(?:\/(\d+))?$/.exec(path);
+    if (path === "/api/blobs" && method === "GET") {
+      const rows = await db.prepare("SELECT id, name, mime, size FROM blobs WHERE user_id = ? AND idx = 0").bind(me.id).all();
+      return json({ blobs: rows.results ?? [] });
+    }
+    if (bm) {
+      const bid = bm[1];
+      if (method === "GET" && bm[2] === void 0) {
+        const r = await db.prepare("SELECT total, name, mime, size FROM blobs WHERE user_id = ? AND id = ? AND idx = 0").bind(me.id, bid).first();
+        return r ? json(r) : err(404, "Not found");
+      }
+      if (method === "GET") {
+        const r = await db.prepare("SELECT data FROM blobs WHERE user_id = ? AND id = ? AND idx = ?").bind(me.id, bid, Number(bm[2])).first();
+        return r ? json({ data: r.data }) : err(404, "Not found");
+      }
+      if (method === "PUT" && bm[2] !== void 0) {
+        const b = await body(req);
+        const idx = Number(bm[2]);
+        const total = Math.floor(Number(b.total));
+        const size = Math.floor(Number(b.size));
+        const data = s(b.data);
+        if (!(total >= 1 && total <= 16) || !(size > 0 && size <= BLOB_MAX) || idx < 0 || idx >= total) return err(400, "Bad chunk");
+        if (data.length > 1e6 || !/^[A-Za-z0-9+/=]*$/.test(data)) return err(400, "Bad chunk data");
+        const used = await db.prepare("SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM blobs WHERE user_id = ? AND id != ?").bind(me.id, bid).first();
+        if ((used?.n ?? 0) * 0.75 + size > USER_MAX) return err(413, "Attachment storage is full (60 MB)");
+        if (idx === 0) await db.prepare("DELETE FROM blobs WHERE user_id = ? AND id = ?").bind(me.id, bid).run();
+        await db.prepare("INSERT OR REPLACE INTO blobs (user_id, id, idx, total, name, mime, size, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(me.id, bid, idx, total, s(b.name).slice(0, 200), s(b.mime).slice(0, 100), size, data).run();
+        return json({ ok: true });
+      }
+      if (method === "DELETE" && bm[2] === void 0) {
+        await db.prepare("DELETE FROM blobs WHERE user_id = ? AND id = ?").bind(me.id, bid).run();
+        return json({ ok: true });
+      }
+    }
+    return err(404, "Not found");
+  }
   if (path.startsWith("/api/admin/")) {
     if (!me.is_admin) return err(403, "Admins only");
     if (path === "/api/admin/overview" && method === "GET") {
@@ -268,6 +308,7 @@ async function handleApi(req, env, url) {
       }
       if (sub === "/data" && method === "DELETE") {
         await db.prepare("DELETE FROM data WHERE user_id = ?").bind(id).run();
+        await db.prepare("DELETE FROM blobs WHERE user_id = ?").bind(id).run();
         return json({ ok: true });
       }
     }

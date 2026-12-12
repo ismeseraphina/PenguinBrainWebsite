@@ -75,3 +75,9 @@ npm run build   # static build in dist/
 ```
 
 Stack: Vite, React 19, TypeScript, marked + DOMPurify. Pushing to `main` deploys to Cloudflare (`.github/workflows/cloudflare.yml`) and GitHub Pages (`.github/workflows/deploy.yml`).
+
+## Added later: attachments, LaTeX, DeepSeek
+
+- Notes and diary entries can carry attachments (images, PDF, text, audio, video, any file up to 8 MB). Images show inline, other files open in a preview window. With a Penguin Brain account the files are uploaded (60 MB per user) so your other devices can open them; with GitHub-repository sync they stay on the device that added them. The Android app keeps the text link but cannot open attachments yet.
+- Notes, diary and the assistant render LaTeX: `$a^2+b^2=c^2$` inline and `$$ ... $$` as a block (KaTeX).
+- AI assistant: DeepSeek added (default model `deepseek-flash`), and the assistant can now also create folders and search/create calendar events.

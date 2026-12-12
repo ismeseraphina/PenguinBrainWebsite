@@ -1,8 +1,9 @@
 // AI assistant, following the Penguin Brain / MyBrain app: same providers, same system prompt and the same tools
-// (notes, folders, tasks, diary, bookmarks, date formatting). The browser calls the provider directly with the
+// (notes, folders, tasks, calendar events, diary, bookmarks, date formatting). The browser calls the provider directly with the
 // user's own API key, which stays in this browser and is never synced.
 import { actions, getState } from './store';
-import type { AiProviderId, AiSettings, Mood } from './types';
+import { eventsBetween, withUntil } from './events';
+import type { AiProviderId, AiSettings, CalEvent, Mood } from './types';
 import { MOODS } from './types';
 import { now, uuid } from './util';
 
@@ -22,6 +23,7 @@ export const PROVIDERS: ProviderInfo[] = [
   { id: 'gemini', name: 'Gemini', defaultModel: 'gemini-3.1-pro-preview', keyUrl: 'https://aistudio.google.com/apikey', modelsUrl: 'https://ai.google.dev/gemini-api/docs/models', needsKey: true },
   { id: 'anthropic', name: 'Anthropic', defaultModel: 'claude-opus-4-6', keyUrl: 'https://console.anthropic.com/settings/keys', modelsUrl: 'https://platform.claude.com/docs/en/about-claude/models/overview', needsKey: true },
   { id: 'openrouter', name: 'OpenRouter', defaultModel: 'openrouter/auto', keyUrl: 'https://openrouter.ai/keys', modelsUrl: 'https://openrouter.ai/models', needsKey: true },
+  { id: 'deepseek', name: 'DeepSeek', defaultModel: 'deepseek-flash', keyUrl: 'https://platform.deepseek.com/api_keys', modelsUrl: 'https://api-docs.deepseek.com/', needsKey: true },
   { id: 'lmstudio', name: 'LM Studio', defaultModel: 'openai/gpt-oss-20b', modelsUrl: 'https://lmstudio.ai/models', needsKey: false, defaultUrl: 'http://localhost:1234', customUrl: 'required' },
   { id: 'ollama', name: 'Ollama', defaultModel: 'gpt-oss:latest', modelsUrl: 'https://ollama.com/library', needsKey: false, defaultUrl: 'http://localhost:11434', customUrl: 'required' },
 ];
@@ -80,6 +82,31 @@ function createNote(a: Json) {
   return n.id;
 }
 
+function createEvent(a: Json) {
+  const allDay = !!a.allDay;
+  // all-day events are stored as UTC midnight of the day (end exclusive), like the Android app
+  const utcDay = (v: unknown) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(v));
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : 0;
+  };
+  const start = allDay ? utcDay(a.start) || Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) : parseDateTime(str(a.start)) || now();
+  let end = allDay ? (utcDay(a.end) || start) + 86400000 : parseDateTime(str(a.end)) || start + 3600000;
+  if (end <= start) end = start + (allDay ? 86400000 : 3600000);
+  const q = str(a.category).toLowerCase();
+  const cat = getState().categories.find((c) => c.id === str(a.category) || (q && c.name.toLowerCase() === q));
+  const freq = ({ daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' } as Record<string, string>)[str(a.repeat).toLowerCase()];
+  const ud = /^\d{4}-\d{2}-\d{2}/.exec(str(a.repeatUntil))?.[0];
+  const rrule = freq ? (ud ? withUntil(`FREQ=${freq}`, ud, allDay) : `FREQ=${freq}`) : '';
+  const mins = Number(a.reminderMinutes);
+  const ev: CalEvent = {
+    id: uuid(), title: str(a.title), description: str(a.description), location: str(a.location), start, end, allDay, rrule,
+    reminders: Number.isFinite(mins) && a.reminderMinutes != null && a.reminderMinutes !== '' ? [Math.max(0, Math.round(mins))] : [],
+    category: cat?.id ?? '', color: cat?.color ?? '', updatedDate: now(),
+  };
+  actions.upsertEvent(ev);
+  return ev.id;
+}
+
 export const TOOLS: ToolDef[] = [
   {
     name: 'searchNotes',
@@ -116,6 +143,44 @@ export const TOOLS: ToolDef[] = [
     description: 'Search folders by name (partial match). Returns folder IDs.',
     params: { name: S('Folder name query') },
     run: (a) => getState().noteFolders.filter((f) => has(str(a.name), f.name)).map((f) => ({ id: f.id, name: f.name })),
+  },
+  {
+    name: 'createNoteFolder',
+    description: 'Create a note folder. Returns ID. Reuses an existing folder with the same name.',
+    params: { name: S('Folder name') },
+    required: ['name'],
+    run: (a) => {
+      const name = str(a.name).trim();
+      if (!name) return { error: 'Name is required' };
+      const ex = getState().noteFolders.find((f) => f.name.toLowerCase() === name.toLowerCase());
+      if (ex) return { id: ex.id };
+      const f = { id: uuid(), name };
+      actions.upsertFolder(f);
+      return { id: f.id };
+    },
+  },
+  {
+    name: 'searchCalendars',
+    description: 'List event categories (with colours) that can be used when creating calendar events.',
+    params: {},
+    run: () => getState().categories.map((c) => ({ id: c.id, name: c.name, color: c.color })),
+  },
+  {
+    name: 'searchEvents',
+    description: 'List calendar events (including repeats) between two dates. Format: yyyy-MM-dd HH:mm. Defaults to the next 30 days.',
+    params: { from: S('Start. Optional'), to: S('End. Optional') },
+    run: (a) => {
+      const from = parseDateTime(str(a.from)) || now();
+      const to = parseDateTime(str(a.to)) || from + 30 * 86400000;
+      return eventsBetween(getState().events, from, to).slice(0, 80).map((o) => ({ id: o.event.id, title: o.event.title, start: fmtDateTime(o.start), end: fmtDateTime(o.end), allDay: o.event.allDay, location: o.event.location, repeats: !!o.event.rrule, category: getState().categories.find((c) => c.id === o.event.category)?.name ?? null }));
+    },
+  },
+  {
+    name: 'createEvent',
+    description: 'Create a calendar event. Returns ID.',
+    params: { title: S('Event title'), start: S('Format: yyyy-MM-dd HH:mm'), end: S('Optional. Format: yyyy-MM-dd HH:mm. Defaults to start + 1 hour'), allDay: { type: 'boolean' }, description: S('Optional'), location: S('Optional'), category: S('Optional category ID or name (see searchCalendars)'), repeat: { type: 'string', enum: ['none', 'daily', 'weekly', 'monthly', 'yearly'] }, repeatUntil: S('Optional last day of the repeat. Format: yyyy-MM-dd'), reminderMinutes: { type: 'number', description: 'Optional reminder, minutes before start' } },
+    required: ['title', 'start'],
+    run: (a) => ({ id: createEvent(a) }),
   },
   {
     name: 'searchTasks',
@@ -239,6 +304,8 @@ function endpoint(ai: AiSettings) {
       return `${custom || p.defaultUrl}/chat/completions`;
     case 'gemini':
       return 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+    case 'deepseek':
+      return 'https://api.deepseek.com/chat/completions';
     case 'openrouter':
       return 'https://openrouter.ai/api/v1/chat/completions';
     default:
@@ -314,7 +381,7 @@ export async function runChat(history: ChatMessage[], onUpdate: (m: ChatMessage)
     const data = await post(
       endpoint(ai),
       headers,
-      { model, messages: msgs, ...(ai.tools ? { tools: TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) },
+      { model, messages: msgs, ...(p.id === 'deepseek' ? { thinking: { type: 'disabled' } } : {}), ...(ai.tools ? { tools: TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) },
       signal,
     );
     const msg = ((data.choices as Json[])?.[0]?.message ?? {}) as OAMsg;

@@ -114,7 +114,7 @@ export interface SyncSettings {
   isAdmin?: boolean;
 }
 
-export type AiProviderId = 'openai' | 'gemini' | 'anthropic' | 'openrouter' | 'lmstudio' | 'ollama';
+export type AiProviderId = 'openai' | 'gemini' | 'anthropic' | 'openrouter' | 'lmstudio' | 'ollama' | 'deepseek';
 export interface AiSettings {
   provider: AiProviderId | 'none';
   keys: Partial<Record<AiProviderId, string>>;

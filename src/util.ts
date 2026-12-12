@@ -1,5 +1,6 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import markedKatex from 'marked-katex-extension';
 import type { Task } from './types';
 
 export const now = () => Date.now();
@@ -100,6 +101,8 @@ export function completeTask(task: Task, completed: boolean): Task {
 }
 
 marked.setOptions({ gfm: true, breaks: true });
+// LaTeX: $inline$ and $$display$$ (HTML output only, so the sanitiser keeps it)
+marked.use(markedKatex({ throwOnError: false, output: 'html', nonStandard: true }));
 if (typeof DOMPurify.addHook === 'function') {
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (node.tagName === 'A') {
@@ -109,11 +112,13 @@ if (typeof DOMPurify.addHook === 'function') {
   });
 }
 export function renderMarkdown(md: string) {
-  return DOMPurify.sanitize(marked.parse(md || '', { async: false }) as string);
+  return DOMPurify.sanitize(marked.parse(md || '', { async: false }) as string, { ADD_ATTR: ['target'], ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|pbatt):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i });
 }
 
 export function plainPreview(md: string, max = 160) {
   return (md || '')
+    .replace(/!?\[([^\]]*)\]\(pbatt:[^)]*\)/g, '[$1]')
+    .replace(/\$\$?/g, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[#>*_`~[\]()|-]/g, ' ')
     .replace(/\s+/g, ' ')

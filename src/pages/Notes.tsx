@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Markdown, AttachBar } from '../Markdown';
 import { actions, getState, useStore } from '../store';
 import type { Note } from '../types';
 import { Confirm, Empty, Fab, Icon, IconButton, Modal, SearchField, TopBar, navigate, toast } from '../ui';
-import { copyText, formatDate, now, plainPreview, renderMarkdown, uuid } from '../util';
+import { copyText, formatDate, now, plainPreview, uuid } from '../util';
 
 export function NoteCard({ note, list }: { note: Note; list?: boolean }) {
   return (
@@ -181,10 +182,11 @@ export function NoteDetailPage({ id, newFolderId }: { id?: string; newFolderId?:
         </div>
         <input className="input title-input bare" value={note.title} placeholder="Title" aria-label="Note title" onChange={(e) => update({ title: e.target.value })} />
         {reading ? (
-          <div className="markdown" onDoubleClick={() => setReading(false)} dangerouslySetInnerHTML={{ __html: renderMarkdown(note.content) || '<p class="muted">Empty note</p>' }} />
+          <Markdown text={note.content} empty="Empty note" onDoubleClick={() => setReading(false)} />
         ) : (
           <textarea className="input bare note-body" autoFocus={isNew} value={note.content} placeholder="Write something… Markdown is supported" aria-label="Note content" onChange={(e) => update({ content: e.target.value })} />
         )}
+        <AttachBar content={note.content} onChange={(content) => update({ content })} toast={toast} />
       </div>
       <Confirm
         open={confirm}
