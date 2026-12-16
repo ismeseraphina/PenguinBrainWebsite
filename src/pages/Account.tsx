@@ -380,7 +380,12 @@ export function AdminPage() {
   return (
     <div className="page">
       <TopBar title="Admin" subtitle="Penguin Brain server" onBack={() => navigate('/settings')} actions={<button className="btn text" onClick={load}>Refresh</button>} />
-      {error && <p className="error-text">{error}</p>}
+      {error && <p className="error-text">{error === 'Bad credentials' ? 'Your login session has expired or was signed out on the server.' : error}</p>}
+      {error === 'Bad credentials' && (
+        <button className="btn primary" onClick={() => { actions.updateSync({ token: '', login: '', lastSync: 0, lastError: '', isAdmin: false }); resetBase(); navigate('/settings/sync'); }}>
+          Sign in again
+        </button>
+      )}
       {data && (
         <>
           <div className="stats">
